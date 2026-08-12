@@ -1,0 +1,29 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# Generated output videos
+outputs/*.mp4
+outputs/*.avi
+outputs/*.mov
+
+# Intermediate real-video result logs
+outputs/real_results*.csv
+
+# Local / benchmark input videos
+data/*.mp4
+data/*.avi
+data/*.mov
+
+# Generated synthetic masks
+data/demo_masks/
+
+# Keep metric/plot outputs if desired
+# outputs/*.csv
+# outputs/*.json
+# outputs/*.png
