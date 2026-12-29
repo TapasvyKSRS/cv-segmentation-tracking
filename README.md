@@ -94,7 +94,8 @@ PETS09-S2L1 from [MOTChallenge MOT15](https://motchallenge.net/data/MOT15):
 | MOG2 background subtraction | blobs | 0.37 | 0.20 | 0.44 | 42 |
 | Supplied with MOT15 | first version | 0.48 | 0.65 | 0.65 | 111 |
 | Supplied with MOT15 | final version | 0.60 | **0.80** | **0.87** | **13** |
-| Faster R-CNN (`detect.py`) | final version | **0.61** | **0.80** | 0.82 | 14 |
+| Faster R-CNN, ResNet-50 | final version | **0.61** | **0.80** | 0.82 | 14 |
+| Faster R-CNN, MobileNetV3 | final version | 0.58 | 0.79 | 0.75 | 17 |
 
 All settings were chosen on other MOT15 training videos, and then tested here
 once: on ten videos for the supplied detections, and on five of them for Faster
@@ -118,6 +119,22 @@ to 0.0001, MOTA to 0.001. ID switches are counted slightly differently.*
 | no blob at all | 5% |
 
 The supplied detections find 91%.
+
+### Offline and live
+
+The scores above are *offline*: the video waits until the detector is done. A
+camera does not wait. While the detector is busy, images are skipped, and when it
+is done, people have already moved on. `live_test.py` simulates this, with the
+speeds that were measured on a MacBook Air:
+
+| Model | Speed | HOTA offline | Live | Live, with time correction |
+|---|---:|---:|---:|---:|
+| ResNet-50 (`accurate`) | 2.3 images/s | **0.61** | 0.10 | 0.30 |
+| MobileNetV3 (`fast`) | 6.9 images/s | 0.58 | 0.31 | **0.47** |
+
+Offline the large model wins, live the small one does. *Time correction* means
+that the Kalman filter uses the real time between two images, and that every box
+is moved on to where the person should be now. The camera takes 10 images/s.
 
 ### What does each part of the tracker add?
 
@@ -192,6 +209,27 @@ continues with the other ball.
 
 ![Tracking error in the hard demo](docs/hard_tracking_error.png)
 
+## ROS 2 and Docker
+
+`ros2/tracker_node.py` receives camera images and publishes the tracked people
+(`vision_msgs/Detection2DArray`, with the person's ID). It always works on the
+newest image and uses the time correction from above. `ros2/video_node.py` plays
+a video like a camera. Tested with ROS 2 Jazzy.
+
+```bash
+docker build -t person-tracker-ros -f ros2/Dockerfile .
+docker run --rm -v "$PWD/data:/app/data" -v "$PWD/outputs:/app/outputs" \
+    person-tracker-ros
+```
+
+This writes `outputs/ros2/tracked.avi`. It uses background subtraction, which
+needs no PyTorch. For the learned detector, build with `--build-arg TORCH=yes`
+and add `ros2 launch ros2/demo.launch.py detector:=fast` to `docker run`. In
+Docker on a Mac it can only use the CPU.
+
+Without ROS: `docker build -t person-tracker .` and
+`docker run --rm person-tracker`.
+
 ## Limitations
 
 - MOG2 needs a static camera, and people who stand still fade into the
@@ -205,7 +243,7 @@ continues with the other ball.
 
 1. Fine-tuning the detector on other MOT15 videos
 2. Learned appearance features instead of colour histograms
-3. ROS 2 node and faster inference
+3. Faster inference, for example with ONNX
 
 ## Tests
 
@@ -223,6 +261,9 @@ GitHub Actions runs them on every push.
 main.py                command line
 ablation.py            measures what each part adds
 detect.py              runs the learned detector
+live_test.py           simulates a live camera with a slow detector
+Dockerfile             the tracker in a container
+ros2/                  ROS 2 nodes, launch file and Dockerfile
 
 src/segment.py         MOG2 and DeepLabV3
 src/video.py           reading and writing video files
@@ -235,6 +276,8 @@ src/kalman.py          Kalman filter
 src/matching.py        Hungarian and greedy matching, duplicate removal
 src/appearance.py      colour features
 src/detector.py        Faster R-CNN
+src/live.py            live simulation
+src/online.py          detector and tracker for single images, used by ROS 2
 src/mot_metrics.py     HOTA, MOTA, IDF1, ID switches
 src/mot_files.py       MOTChallenge file format
 src/crowd_data.py      synthetic crowds

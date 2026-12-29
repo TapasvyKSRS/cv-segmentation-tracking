@@ -17,3 +17,19 @@ jobs:
       # The headless OpenCV build needs no display libraries.
       - run: pip install numpy opencv-python-headless scipy matplotlib pytest
       - run: python -m pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the plain image
+        run: |
+          docker build -t person-tracker .
+          docker run --rm person-tracker
+      - name: Build and run the ROS 2 image
+        run: |
+          docker build -t person-tracker-ros -f ros2/Dockerfile .
+          docker run --rm person-tracker-ros bash -c '
+            python3 -c "from src.crowd_data import generate_crowd as g; g(\"data/c.avi\", \"data/c.txt\")" &&
+            ros2 launch ros2/demo.launch.py video:=data/c.avi &&
+            test -s outputs/ros2/tracked.avi'

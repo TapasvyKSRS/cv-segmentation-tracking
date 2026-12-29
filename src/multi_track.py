@@ -39,13 +39,17 @@ class Track:
     id: int | None = None  # Given once the track is confirmed.
     state: str = "tentative"
     hits: int = 1
-    missed: int = 0
+    missed: float = 0  # Camera frames since the last match.
     path: list[tuple[float, float]] = field(default_factory=list)
     colors: np.ndarray | None = None  # Average look, see appearance.py.
 
     @property
     def box(self) -> np.ndarray:
         return self.filter.box
+
+    @property
+    def box_speed(self) -> np.ndarray:
+        return self.filter.speed
 
     @property
     def visible(self) -> bool:
@@ -96,19 +100,23 @@ class MultiObjectTracker:
         boxes: np.ndarray,
         scores: np.ndarray | None = None,
         colors: np.ndarray | None = None,
+        frames: float = 1.0,
     ) -> list[Track]:
         """
         boxes:  (N, 4) array of [cx, cy, w, h]
         scores: how sure the detector is of each box. An unsure box can continue
                 a track, but only one over `new_track_score` can start one.
         colors: one row of colour features per box
+        frames: camera frames since the last update, more than 1 if some were
+                skipped
         Returns the confirmed tracks.
         """
         self.colors = colors
+        self.frames = frames
         for track in self.tracks:
             if not self.motion:
                 track.filter.x[4:] = 0.0  # Expect everyone to stand still.
-            track.filter.predict()
+            track.filter.predict(frames)
 
         merged_tracks, merged_boxes = self._find_merges(boxes)
         for t in merged_tracks:
@@ -209,7 +217,7 @@ class MultiObjectTracker:
         matched = {group[t] for t, _ in pairs}
         for i in group:
             if i not in matched:
-                self.tracks[i].missed += 1
+                self.tracks[i].missed += self.frames
                 if self.tracks[i].id is not None:
                     self.tracks[i].state = "missing"
         return {box_ids[b] for _, b in pairs}

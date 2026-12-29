@@ -48,10 +48,14 @@ class DetectionSettings:
 
 
 DETECTORS = {
-    # Our own detector: Faster R-CNN, from detect.py. It is very sure of most
-    # people, so the limits are high.
+    # Faster R-CNN from detect.py, with --model accurate. It is very sure of
+    # most people, so the limits are high.
     "rcnn": DetectionSettings(
         min_score=95, new_track_score=99, max_overlap=0.5, max_cost=0.3
+    ),
+    # The same with --model fast. The small model is less sure of people.
+    "rcnn-fast": DetectionSettings(
+        min_score=70, new_track_score=95, max_overlap=0.5, max_cost=0.3
     ),
     # The detections that are supplied with MOT15.
     "mot15": DetectionSettings(
@@ -70,6 +74,18 @@ def to_centers(boxes: list[MotBox]) -> np.ndarray:
     return np.array(
         [[b.x + b.w / 2, b.y + b.h / 2, b.w, b.h] for b in boxes], dtype=float
     ).reshape(-1, 4)
+
+
+def detections_for_tracker(
+    frame: np.ndarray, found: list[MotBox], settings: DetectionSettings
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Drop unsure boxes and duplicates. Returns boxes, scores and colours."""
+    found = [d for d in found if d.flag >= settings.min_score]
+    boxes = to_centers(found)
+    scores = np.array([d.flag for d in found])
+    keep = without_duplicates(boxes, scores, settings.max_overlap)
+    boxes, scores = boxes[keep], scores[keep]
+    return boxes, scores, color_features(frame, boxes)
 
 
 def track_video(
@@ -109,14 +125,9 @@ def track_video(
             tracks = tracker.update(find_boxes(mask))
         else:
             mask = None
-            found = [
-                d for d in detections.get(index, []) if d.flag >= settings.min_score
-            ]
-            boxes = to_centers(found)
-            scores = np.array([d.flag for d in found])
-            keep = without_duplicates(boxes, scores, settings.max_overlap)
-            boxes, scores = boxes[keep], scores[keep]
-            tracks = tracker.update(boxes, scores, color_features(frame, boxes))
+            tracks = tracker.update(
+                *detections_for_tracker(frame, detections.get(index, []), settings)
+            )
         # A missing person is only a guess, so it is not part of the result.
         result[index] = [track_to_box(t) for t in tracks if t.visible]
 

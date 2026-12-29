@@ -29,6 +29,10 @@ def main() -> None:
     )
     parser.add_argument("--output", required=True, help="text file to write")
     parser.add_argument("--model", choices=["accurate", "fast"], default="accurate")
+    parser.add_argument(
+        "--image-size", type=int, default=800,
+        help="shorter side of the scaled image (default: 800, smaller is faster)",
+    )
     parser.add_argument("--device", help="cpu, mps or cuda (default: the fastest)")
     parser.add_argument("--max-frames", type=int, help="stop early, for a quick test")
     args = parser.parse_args()
@@ -38,8 +42,13 @@ def main() -> None:
     if args.max_frames:
         total = min(total, args.max_frames)
 
-    detector = PersonDetector(load_model(args.model), args.device)
-    print(f"{total} frames, model: {args.model}, device: {detector.device}")
+    detector = PersonDetector(
+        load_model(args.model, args.image_size), args.device
+    )
+    print(
+        f"{total} frames, model: {args.model}, image size: {args.image_size}, "
+        f"device: {detector.device}"
+    )
 
     detections = {}
     start = time.time()

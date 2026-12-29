@@ -26,14 +26,21 @@ def best_device() -> str:
     return "cpu"
 
 
-def load_model(name: str) -> torch.nn.Module:
-    """The weights are downloaded once and then kept by torch."""
+def load_model(name: str, image_size: int = 800) -> torch.nn.Module:
+    """
+    The weights are downloaded once and then kept by torch.
+
+    image_size: the model scales every image so that its shorter side has this
+    many pixels. Smaller is faster, but small people are missed more often.
+    """
     if name == "accurate":
         weights = models.FasterRCNN_ResNet50_FPN_V2_Weights.COCO_V1
-        return models.fasterrcnn_resnet50_fpn_v2(weights=weights)
+        return models.fasterrcnn_resnet50_fpn_v2(weights=weights, min_size=image_size)
     if name == "fast":
         weights = models.FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1
-        return models.fasterrcnn_mobilenet_v3_large_fpn(weights=weights)
+        return models.fasterrcnn_mobilenet_v3_large_fpn(
+            weights=weights, min_size=image_size
+        )
     raise ValueError(f"Unknown model: {name}")
 
 

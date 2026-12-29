@@ -22,10 +22,6 @@ class BoxKalmanFilter:
         """box is [cx, cy, w, h]."""
         self.x = np.concatenate([np.asarray(box, dtype=float), [0.0, 0.0]])
 
-        # F moves the state one frame on: cx += vx, cy += vy.
-        self.F = np.eye(6)
-        self.F[0, 4] = self.F[1, 5] = 1.0
-
         # H picks out the part we can measure: cx, cy, w, h.
         self.H = np.eye(4, 6)
 
@@ -42,10 +38,22 @@ class BoxKalmanFilter:
     def box(self) -> np.ndarray:
         return self.x[:4].copy()
 
-    def predict(self) -> np.ndarray:
-        self.x = self.F @ self.x
-        self.P = self.F @ self.P @ self.F.T + self.Q
+    def predict(self, frames: float = 1.0) -> np.ndarray:
+        """
+        Move on by some frames. It is more than 1 when a slow detector had to
+        skip camera images.
+        """
+        # F moves the state on: cx += vx * frames, cy += vy * frames.
+        F = np.eye(6)
+        F[0, 4] = F[1, 5] = frames
+        self.x = F @ self.x
+        self.P = F @ self.P @ F.T + self.Q * frames
         return self.box
+
+    @property
+    def speed(self) -> np.ndarray:
+        """[vx, vy] in pixels per camera frame."""
+        return self.x[4:].copy()
 
     def update(self, box: np.ndarray) -> np.ndarray:
         residual = np.asarray(box, dtype=float) - self.H @ self.x
