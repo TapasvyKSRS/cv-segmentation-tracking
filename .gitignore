@@ -7,23 +7,11 @@ __pycache__/
 # macOS
 .DS_Store
 
-# Generated output videos
-outputs/*.mp4
-outputs/*.avi
-outputs/*.mov
+# Input videos and generated masks
+data/
 
-# Intermediate real-video result logs
-outputs/real_results*.csv
+# Results. Figures for the README are copied to docs/.
+outputs/
 
-# Local / benchmark input videos
-data/*.mp4
-data/*.avi
-data/*.mov
-
-# Generated synthetic masks
-data/demo_masks/
-
-# Keep metric/plot outputs if desired
-# outputs/*.csv
-# outputs/*.json
-# outputs/*.png
+# Private notes
+notes/

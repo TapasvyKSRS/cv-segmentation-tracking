@@ -1,9 +1,0 @@
-{
-  "frames_processed": 795,
-  "evaluation_start_frame": 20,
-  "evaluated_frames": 0,
-  "mean_iou": null,
-  "mean_dice": null,
-  "mean_centroid_error_px": null,
-  "mean_optical_flow_error_px": null
-}

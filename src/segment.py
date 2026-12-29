@@ -1,3 +1,5 @@
+"""Segmentation backends. Each one turns a BGR frame into a 0/255 mask."""
+
 from __future__ import annotations
 
 import cv2
@@ -6,9 +8,11 @@ import numpy as np
 
 class MOG2Segmenter:
     """
-    Classical foreground segmentation using OpenCV's MOG2 background subtractor.
+    Foreground segmentation with OpenCV's MOG2 background subtractor.
 
-    Best suited to videos with a mostly static camera and moving foreground objects.
+    MOG2 (Mixture of Gaussians) learns the normal appearance of each pixel as a
+    mixture of Gaussian distributions. Pixels that differ clearly from that
+    model are marked as foreground. It needs a mostly static camera.
     """
 
     def __init__(
@@ -17,10 +21,9 @@ class MOG2Segmenter:
         var_threshold: float = 25.0,
         detect_shadows: bool = False,
         kernel_size: int = 5,
+        max_foreground_ratio: float = 0.5,
     ) -> None:
-    #MOG2 is an adaptive background-subtraction algorithm that models the normal appearance 
-    # of each pixel using a mixture of Gaussian distributions and identifies significant deviations as foreground.
-        self.bg = cv2.createBackgroundSubtractorMOG2(  #MixtureofGaussians
+        self.bg = cv2.createBackgroundSubtractorMOG2(
             history=history,
             varThreshold=var_threshold,
             detectShadows=detect_shadows,
@@ -28,26 +31,54 @@ class MOG2Segmenter:
         self.kernel = cv2.getStructuringElement(
             cv2.MORPH_ELLIPSE, (kernel_size, kernel_size)
         )
+        self.max_foreground_ratio = max_foreground_ratio
 
     def __call__(self, frame_bgr: np.ndarray) -> np.ndarray:
         mask = self.bg.apply(frame_bgr)
-
-        # Convert to a clean binary mask.
         _, mask = cv2.threshold(mask, 127, 255, cv2.THRESH_BINARY)
 
-        # Remove small noise and fill small holes.
+        # On the first frame there is no background model yet, so MOG2 marks
+        # everything as foreground. A sudden light change does the same. Such a
+        # mask says nothing about objects, so return an empty one instead.
+        if cv2.countNonZero(mask) > self.max_foreground_ratio * mask.size:
+            return np.zeros_like(mask)
+
+        # Opening removes small noise, closing fills small holes.
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, self.kernel, iterations=1)
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self.kernel, iterations=2)
-
         return mask
+
+
+def labels_to_mask(
+    labels: np.ndarray,
+    frame_shape: tuple[int, ...],
+    class_ids: set[int] | None = None,
+) -> np.ndarray:
+    """
+    Turn a map of class numbers into a 0/255 mask with the size of the frame.
+
+    The network works on a resized image, so its output has to be scaled back.
+    Nearest-neighbour keeps the mask strictly 0 or 255.
+    """
+    if class_ids is None:
+        mask = labels != 0  # Class 0 is the background.
+    else:
+        mask = np.isin(labels, list(class_ids))
+
+    height, width = frame_shape[:2]
+    return cv2.resize(
+        mask.astype(np.uint8) * 255,
+        (width, height),
+        interpolation=cv2.INTER_NEAREST,
+    )
 
 
 class TorchvisionDeepLabSegmenter:
     """
-    Optional PyTorch segmentation backend using pretrained DeepLabV3-ResNet50.
+    Optional PyTorch backend: pretrained DeepLabV3-ResNet50, not fine-tuned.
 
-    This backend is useful for semantic classes learned by the pretrained model.
-    It is intentionally optional so the OpenCV-only MVP still runs without PyTorch.
+    PyTorch is imported here, not at the top of the file, so that the rest of
+    the project runs without it.
     """
 
     def __init__(self, class_ids: set[int] | None = None, device: str | None = None):
@@ -64,28 +95,26 @@ class TorchvisionDeepLabSegmenter:
 
         self.torch = torch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.weights = DeepLabV3_ResNet50_Weights.DEFAULT
-        self.model = deeplabv3_resnet50(weights=self.weights).to(self.device).eval()
-        self.preprocess = self.weights.transforms()
-
-        # By default keep all non-background semantic classes.
-        self.class_ids = class_ids
+        weights = DeepLabV3_ResNet50_Weights.DEFAULT
+        self.model = deeplabv3_resnet50(weights=weights).to(self.device).eval()
+        self.preprocess = weights.transforms()
+        self.class_ids = class_ids  # None keeps every class except background.
 
     def __call__(self, frame_bgr: np.ndarray) -> np.ndarray:
-        torch = self.torch
-
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        tensor = torch.from_numpy(rgb).permute(2, 0, 1)
+        tensor = self.torch.from_numpy(rgb).permute(2, 0, 1)
         batch = self.preprocess(tensor).unsqueeze(0).to(self.device)
 
-        with torch.no_grad():
+        with self.torch.no_grad():
             logits = self.model(batch)["out"][0]
 
         labels = logits.argmax(dim=0).cpu().numpy().astype(np.uint8)
+        return labels_to_mask(labels, frame_bgr.shape, self.class_ids)
 
-        if self.class_ids is None:
-            mask = (labels != 0).astype(np.uint8) * 255
-        else:
-            mask = np.isin(labels, list(self.class_ids)).astype(np.uint8) * 255
 
-        return mask
+def build_segmenter(name: str):
+    if name == "mog2":
+        return MOG2Segmenter()
+    if name == "deeplab":
+        return TorchvisionDeepLabSegmenter()
+    raise ValueError(f"Unknown segmenter: {name}")
